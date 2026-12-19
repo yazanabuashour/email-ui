@@ -10,28 +10,37 @@ use serde_json::{Value, json};
 const DOCUMENT: &str = include_str!("fixtures/rich-evening.json");
 
 #[test]
-fn shared_components_preserve_frozen_bytes_except_approved_layout_fixes()
+fn rich_document_uses_responsive_email_markup_and_matches_both_entry_points()
 -> Result<(), Box<dyn std::error::Error>> {
     let document: Document = serde_json::from_str(DOCUMENT)?;
     let result = render(&document)?;
-    let expected = include_str!("fixtures/rich-evening.html")
-        .replace(
-            "  .date-cell { width:45px !important; }",
-            "  .date-cell { width:45px !important; }\n  .header-cell { display:block !important; width:100% !important; }\n  .header-meta { padding-top:8px !important; text-align:left !important; }",
-        )
-        .replace(
-            "<td valign=\"top\"><div style=\"font-family:Georgia",
-            "<td class=\"header-cell\" valign=\"top\"><div style=\"font-family:Georgia",
-        )
-        .replace(
-            "<td align=\"right\" valign=\"top\" style=\"font-size:11px;line-height:15px;color:#a14200;\">",
-            "<td class=\"header-cell header-meta\" align=\"right\" valign=\"top\" style=\"font-size:11px;line-height:15px;color:#a14200;\">",
+    for required in [
+        r#"<meta name="color-scheme" content="light dark">"#,
+        r#"<meta name="supported-color-schemes" content="light dark">"#,
+        "@media (prefers-color-scheme: dark)",
+        "[data-ogsc]",
+        "[data-ogsb]",
+        "<!--[if mso]>",
+        r#"alt="""#,
+        "linear-gradient(#969188,#969188)",
+        "Release &lt;one&gt;",
+        "Source &lt;one&gt; &amp; source two unavailable",
+    ] {
+        assert!(
+            result.html.contains(required),
+            "rich HTML must include {required}"
         );
-    let expected = expected.replace(
-        "</div>\n</td><td valign=\"middle\" style=\"padding:9px 10px;",
-        "</div>\n</td><td colspan=\"2\" valign=\"middle\" style=\"padding:9px 10px;",
+    }
+    assert_eq!(
+        result.html.matches("<a ").count(),
+        2,
+        "only supplied destinations create links"
     );
-    assert_eq!(result.html, expected);
+    assert_eq!(
+        result.html.matches("<img ").count(),
+        1,
+        "only the upcoming event has a crest"
+    );
     let request = RenderRequest {
         schema_version: RENDER_REQUEST_SCHEMA.to_owned(),
         document,
@@ -123,6 +132,9 @@ fn urls_and_nested_fields_share_one_safe_contract() -> Result<(), Box<dyn std::e
 #[test]
 fn summary_escapes_content_and_omits_empty_headings() -> Result<(), Box<dyn std::error::Error>> {
     let mut document: Value = serde_json::from_str(DOCUMENT)?;
+    document["heading"] = json!("");
+    document["preheader"] = json!("");
+    document["header"] = json!({"edition": "", "date": ""});
     document["footer"] = json!("");
     document["notice"] = Value::Null;
     document["sections"] = json!([{
@@ -133,9 +145,21 @@ fn summary_escapes_content_and_omits_empty_headings() -> Result<(), Box<dyn std:
     let result = render(&document)?;
     document.footer = "Footer marker".to_owned();
     let with_footer = render(&document)?;
+    for absent in ["<h1", "<h2", "mso-hide", "href=", "&#8599;"] {
+        assert!(
+            !result.html.contains(absent),
+            "empty fields must omit {absent}"
+        );
+    }
+    let serialized = serde_json::to_value(&document)?;
     assert!(
-        !result.html.contains("<h2"),
-        "empty summary heading adds no heading"
+        serialized["sections"][0].get("lead").is_none()
+            && serialized["sections"][0].get("action").is_none(),
+        "plain summaries omit default lead and action keys on serialization"
+    );
+    assert!(
+        result.html.contains("white-space:pre-wrap"),
+        "preserve caller whitespace"
     );
     assert_eq!(
         with_footer.html.matches("<tr>").count().checked_sub(1),
@@ -162,5 +186,129 @@ fn summary_escapes_content_and_omits_empty_headings() -> Result<(), Box<dyn std:
             .contains("<&>\"'\nsecond line\nNo link <here>\n"),
         "plain text preserves content and line breaks"
     );
+    Ok(())
+}
+
+fn request(sections: &Value) -> serde_json::Result<Vec<u8>> {
+    serde_json::to_vec(&json!({
+        "schema_version": RENDER_REQUEST_SCHEMA,
+        "document": {
+            "title": "Digest", "heading": "", "preheader": "", "footer": "",
+            "header": {"edition": "", "date": ""}, "sections": sections
+        }
+    }))
+}
+
+#[test]
+fn facts_preserve_partial_rows_and_separate_only_visible_peers()
+-> Result<(), Box<dyn std::error::Error>> {
+    let result = render_json(&request(&json!([
+        { "kind": "facts", "heading": "", "rows": [
+            {"label": "", "value": "", "detail": ""},
+            {"label": "Eggs & milk", "value": "<$5", "detail": "Store's \"ad\""},
+            {"label": "Garlic", "value": ""},
+            {"label": "", "value": "Unverified"},
+            {"label": "", "value": "", "detail": "Check the shelf"}
+        ]}
+    ]))?)?;
+    assert_eq!(
+        result.text,
+        "\nEggs & milk: <$5\nStore's \"ad\"\nGarlic\nUnverified\nCheck the shelf\n"
+    );
+    assert_eq!(
+        result.html.matches("border-top:1px").count(),
+        3,
+        "separate four visible facts"
+    );
+    assert!(
+        !result.html.contains("<h2"),
+        "empty facts heading adds no landmark"
+    );
+    for field in [
+        "Eggs &amp; milk",
+        "&lt;$5",
+        "Store&#39;s &quot;ad&quot;",
+        "Garlic",
+        "Unverified",
+        "Check the shelf",
+    ] {
+        assert!(
+            result.html.contains(field),
+            "missing escaped fact field {field}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn summary_only_promotes_an_explicit_action() -> Result<(), Box<dyn std::error::Error>> {
+    let result = render_json(&request(&json!([
+        {"kind": "summary", "heading": "Offer", "lead": "Today's <price>",
+         "action": {"label": "Buy \"now\"", "url": "https://example.test/?a=1&b=2"},
+         "lines": ["Cost: $1.69/lb.  Today"], "links": [{"label": "Source", "url": "https://example.test/"}]},
+        {"kind": "summary", "heading": "", "lines": [], "action": {"label": "In store", "url": ""}},
+        {"kind": "summary", "heading": "", "lines": [], "action": {"label": "", "url": "https://example.test/ignored"}},
+        {"kind": "facts", "heading": "Items", "rows": []}
+    ]))?)?;
+    assert_eq!(
+        result.text,
+        concat!(
+            "\nOffer\nToday's <price>\nBuy \"now\": https://example.test/?a=1&b=2\n",
+            "Cost: $1.69/lb.  Today\nSource: https://example.test/\n\nIn store\n\n\nItems\n"
+        )
+    );
+    assert!(
+        !result.html.contains("https://example.test/ignored"),
+        "an empty-label action adds no HTML link"
+    );
+    let mut rest = result.html.as_str();
+    for part in [
+        "Today&#39;s &lt;price&gt;",
+        "mso-padding-alt",
+        "https://example.test/?a=1&amp;b=2",
+        "Buy &quot;now&quot;",
+        "Cost: $1.69/lb.  Today</p>",
+        "Source</a>",
+        "In store</span>",
+        "Items</h2>",
+    ] {
+        rest = rest
+            .split_once(part)
+            .ok_or_else(|| format!("missing or misplaced {part}"))?
+            .1;
+    }
+    assert_eq!(
+        result.html.matches("mso-padding-alt").count(),
+        1,
+        "only the action becomes a button"
+    );
+    assert_eq!(
+        result.html.matches("&#8599;").count(),
+        1,
+        "only the linked reference gets an arrow"
+    );
+    Ok(())
+}
+
+#[test]
+fn actions_validate_destinations_and_both_additions_reject_unknown_fields()
+-> Result<(), Box<dyn std::error::Error>> {
+    let invalid = json!([{
+        "kind": "summary", "heading": "", "lines": [],
+        "action": {"label": "", "url": "javascript:private-value-marker"}
+    }]);
+    assert_eq!(
+        render_json(&request(&invalid)?),
+        Err(RenderError::UnsafeUrl)
+    );
+    for section in [
+        json!({"kind": "facts", "heading": "", "rows": [{"label": "x", "value": "y", "extra": "private"}]}),
+        json!({"kind": "summary", "heading": "", "lines": [], "action": {"label": "x", "url": "", "extra": "private"}}),
+    ] {
+        assert_eq!(
+            render_json(&request(&json!([section]))?),
+            Err(RenderError::InvalidRequest)
+        );
+    }
     Ok(())
 }

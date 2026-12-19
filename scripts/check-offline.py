@@ -10,6 +10,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 BINARY = ROOT / "target/release/email-ui"
 RECEIPT = json.loads((ROOT / "receipts/render-input-size.json").read_text())
+EXTRACTION = json.loads((ROOT / "receipts/extraction.json").read_text())
 PARITY = {
     item["fixture"]: item
     for item in json.loads((ROOT / "receipts/standalone-parity.json").read_text())["fixtures"]
@@ -36,6 +37,9 @@ def render(payload, directory):
 
 
 def main():
+    for path in ("tests/fixtures/rich-evening.json", "tests/fixtures/rich-evening.html"):
+        if hashlib.sha256((ROOT / path).read_bytes()).hexdigest() != EXTRACTION["files"][path]:
+            raise SystemExit(f"{path}: preserve the historical SiftWire fixture")
     measurements = []
     with tempfile.TemporaryDirectory() as directory:
         for item in RECEIPT["standalone_measurements"]:
@@ -63,34 +67,14 @@ def main():
             if measured != item:
                 raise SystemExit(f"{path}: remeasure and update the input receipt")
             output = render(payload, directory)
-            original_html = (
-                output["html"]
-                .replace(
-                    '</div>\n</td><td colspan="2" valign="middle" style="padding:9px 10px;',
-                    '</div>\n</td><td valign="middle" style="padding:9px 10px;',
-                )
-                .replace(' class="header-cell"', "")
-                .replace(' class="header-cell header-meta"', "")
-                .replace(
-                    "  .header-cell { display:block !important; width:100% !important; }\n"
-                    "  .header-meta { padding-top:8px !important; text-align:left !important; }\n",
-                    "",
-                )
-            )
-            hashes = {
-                f"{kind}_sha256": hashlib.sha256(output[kind].encode()).hexdigest()
-                for kind in ("html", "text")
-            }
-            if (
-                hashlib.sha256(original_html.encode()).hexdigest()
-                != PARITY[path]["html_sha256"]
-            ):
-                raise SystemExit(
-                    f"{path}: preserve pre-extraction HTML except the approved layout fixes"
-                )
-            if hashes["text_sha256"] != PARITY[path]["text_sha256"]:
-                raise SystemExit(f"{path}: preserve pre-extraction plain-text bytes")
-            measurements.append({**measured, **hashes})
+            for kind in ("html", "text"):
+                body = output[kind].encode()
+                measured[f"{kind}_bytes"] = len(body)
+                measured[f"{kind}_sha256"] = hashlib.sha256(body).hexdigest()
+                for field in (f"{kind}_bytes", f"{kind}_sha256"):
+                    if measured[field] != PARITY[path][field]:
+                        raise SystemExit(f"{path}: {field} differs from the approved render")
+            measurements.append(measured)
     print(json.dumps({"offline_release_parity": "pass", "measurements": measurements}))
 
 

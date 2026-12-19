@@ -10,16 +10,15 @@ pub fn render(document: &Document) -> String {
     line(&mut output, &document.header.date);
     for section in &document.sections {
         output.push('\n');
+        line(&mut output, section.heading());
         match section {
-            Section::Cards { heading, rows } | Section::Stories { heading, rows } => {
-                line(&mut output, heading);
+            Section::Cards { rows, .. } | Section::Stories { rows, .. } => {
                 for row in rows {
                     line(&mut output, &row.eyebrow);
                     link(&mut output, &row.title, &row.url);
                 }
             }
-            Section::Schedule { heading, groups } => {
-                line(&mut output, heading);
+            Section::Schedule { groups, .. } => {
                 for group in groups {
                     line(&mut output, &group.heading);
                     for row in &group.rows {
@@ -29,12 +28,29 @@ pub fn render(document: &Document) -> String {
                     }
                 }
             }
+            Section::Facts { rows, .. } => {
+                for row in rows {
+                    if row.label.is_empty() {
+                        line(&mut output, &row.value);
+                    } else if row.value.is_empty() {
+                        line(&mut output, &row.label);
+                    } else {
+                        let _result = writeln!(output, "{}: {}", row.label, row.value);
+                    }
+                    line(&mut output, &row.detail);
+                }
+            }
             Section::Summary {
-                heading,
+                lead,
+                action,
                 lines,
                 links,
+                ..
             } => {
-                line(&mut output, heading);
+                line(&mut output, lead);
+                if let Some(action) = action.as_ref().filter(|action| !action.label.is_empty()) {
+                    link(&mut output, &action.label, &action.url);
+                }
                 for value in lines {
                     line(&mut output, value);
                 }

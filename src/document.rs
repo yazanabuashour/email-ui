@@ -35,12 +35,41 @@ pub enum Section {
         heading: String,
         groups: Vec<ScheduleGroup>,
     },
+    Facts {
+        heading: String,
+        rows: Vec<Fact>,
+    },
     Summary {
         heading: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        lead: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        action: Option<Link>,
         lines: Vec<String>,
         #[serde(default)]
         links: Vec<Link>,
     },
+}
+
+impl Section {
+    pub(crate) fn heading(&self) -> &str {
+        match self {
+            Self::Cards { heading, .. }
+            | Self::Stories { heading, .. }
+            | Self::Schedule { heading, .. }
+            | Self::Facts { heading, .. }
+            | Self::Summary { heading, .. } => heading,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Fact {
+    pub label: String,
+    pub value: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]

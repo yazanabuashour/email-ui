@@ -17,8 +17,9 @@ stories, and schedules without the request envelope. Output has exactly
 
 Every field below is required unless explicitly optional. Textual leaves are
 strings, including already-formatted dates and schedule day numbers. Every
-object rejects unknown fields. `notice` defaults to `null`; schedule `images`
-and summary `links` default to empty arrays. No raw HTML or CSS input exists.
+object rejects unknown fields. `notice` and summary `action` default to `null`.
+Schedule `images` and summary `links` default to empty arrays. Summary `lead`
+and fact `detail` default to empty strings. No raw HTML or CSS input exists.
 
 The document fields are `title`, `heading`, `preheader`, `header`, `footer`,
 `sections`, and optional `notice`. `header` contains `edition` and `date`.
@@ -31,22 +32,79 @@ Sections use the `kind` discriminator:
 | `cards` | `heading`, `rows` of `{title, url, eyebrow}` |
 | `stories` | `heading`, `rows` of `{title, url, eyebrow}` |
 | `schedule` | `heading`, `groups` of `{heading, rows}` |
-| `summary` | `heading`, `lines` (strings), optional `links` of `{label, url}` |
+| `facts` | `heading`, `rows` of `{label, value}` with optional `detail` per row |
+| `summary` | `heading`, optional `lead`, optional `action` of `{label, url}`, `lines` (strings), optional `links` of `{label, url}` |
 
 Schedule rows contain `weekday`, `day`, `month`, `title`, `url`, `metadata`,
 and optional `images` of `{url}`. Images are decorative: the fixed component
 renders the first two with empty alternative text, matching the original
 SiftWire component. All supplied image URLs are validated, including undisplayed
-images. This is a component layout, not an input-count limit. Rows without
-images span the image and text columns so their text retains the full width.
+images. The two display slots impose no input-count limit.
 
 Callers choose section/group order, omit unwanted sections and notices, and
 format all counts, labels, dates, timezones, and metadata. The renderer neither
 sorts nor infers domain rules. An explicitly supplied empty section remains
-present. An empty summary heading omits its heading element; an empty footer
-omits its row. Empty header metadata and preheader produce no invented text.
-On mobile, header metadata stacks below the heading and preheader; the desktop
-header keeps its two-column layout.
+present. Empty headings, preheader, edition, date, notice and footer add no
+visible placeholders.
+
+## Structured digests
+
+These two entries can appear together in `document.sections`.
+
+```json
+[
+  {
+    "kind": "summary",
+    "heading": "Weekly offer",
+    "lead": "$12 at the market",
+    "action": {"label": "View offer", "url": "https://example.test/offer"},
+    "lines": ["Pickup ends Friday."],
+    "links": [{"label": "Store hours", "url": "https://example.test/hours"}]
+  },
+  {
+    "kind": "facts",
+    "heading": "In the box",
+    "rows": [
+      {"label": "Apples", "value": "2 lb", "detail": "Gala or Fuji"},
+      {"label": "Pears", "value": "1 lb"}
+    ]
+  }
+]
+```
+
+The summary places its lead and action before the paragraphs and references.
+Use either field independently. A labelled action with a destination gets a
+filled button. An empty URL gives a plain span. An action with an empty label
+adds nothing in HTML or plain text, while its URL is still validated.
+Paragraphs retain `white-space:pre-wrap`. Punctuation, numbers and link counts
+never select a layout.
+
+Facts pair a strong label with a tabular value. Either can stand alone.
+A nonempty detail appears underneath or alone. A hairline separates adjacent
+visible facts. An entirely empty fact contributes no text or divider.
+
+## HTML presentation
+
+The fluid, centered reading column uses presentation tables and a 680 px
+Outlook wrapper. Inline styles supply the light palette. The dark media query
+and Outlook `data-ogsc` and `data-ogsb` selectors share the dark palette.
+Clients can override colors, fonts and image loading. The document contains
+no scripts or remote fonts.
+
+Serif headings mark the sections (italic by default; upright for summaries with
+a labelled action). Releases use monospaced type, stories use serif, and both
+place the source below the title inside one link when linked.
+Long subjects and headings without issue metadata use a smaller masthead.
+Through 600 px, issue metadata follows the deck, an action follows its lead,
+and each schedule dateline and shared crest backing sit above the full-width
+matchup. From 601 px these pairs sit side by side. Image-free events return
+the crest space to the matchup. Inline styles keep the stacked layout when
+a client discards the stylesheet.
+
+The [release parity receipt](../receipts/standalone-parity.json) records
+the current HTML and original plain-text hashes. The offline check also
+verifies the historical SiftWire HTML and JSON files against the independent
+[extraction receipt](../receipts/extraction.json).
 
 ## URLs and escaping
 
@@ -95,7 +153,12 @@ section starts with a blank line. Empty ordinary text leaves add no line.
 - Cards and stories emit the section heading, then each row's eyebrow and link.
 - Schedules emit the section and group headings, then each row's
   `weekday day month` line (including its separating spaces), link, and metadata.
-- Summaries emit their heading, lines, and links in order.
+- Facts emit the heading, then each row as `label: value` when both strings
+  are nonempty. A lone label or value gets its own line without a separator.
+  Nonempty detail follows on its own line, even if both other fields are empty.
+- Summaries emit the heading, lead, action, lines and links in order. An absent
+  or empty-label action adds nothing. A labelled action follows the same link
+  rule as a reference.
 - Nonempty URLs emit `label: URL` plus a newline; empty URLs emit only a nonempty
   label. Row titles supply the label for row links.
 - A supplied notice emits a blank line followed by `label · text` and a newline.
@@ -114,10 +177,12 @@ pub fn render(document: &Document) -> Result<RenderResult, RenderError>;
 pub fn render_json(input: &[u8]) -> Result<RenderResult, RenderError>;
 ```
 
-`Document`, `Header`, `Section`, `Row`, `ScheduleGroup`, `ScheduleRow`, `Image`,
+`Document`, `Header`, `Section`, `Fact`, `Row`, `ScheduleGroup`, `ScheduleRow`, `Image`,
 `Notice`, `Link`, `RenderRequest`, and `RenderResult` are public serde-derived
 DTOs (data transfer objects). `Section` variants are `Cards`, `Stories`,
-`Schedule`, and `Summary`. `RENDER_REQUEST_SCHEMA` and `RENDER_RESULT_SCHEMA`
+`Schedule`, `Facts`, and `Summary`. Rust callers must handle the new variant
+in exhaustive matches and supply `lead: String` and `action: Option<Link>`
+when constructing summaries. `RENDER_REQUEST_SCHEMA` and `RENDER_RESULT_SCHEMA`
 identify the JSON protocols. Both entry points share URL validation and return
 the same rendered bytes. `RenderError` contains only static diagnostic variants.
 Neither library entry point imposes the CLI's byte tripwire. See

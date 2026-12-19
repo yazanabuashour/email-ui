@@ -3,103 +3,190 @@ use std::fmt::Write as _;
 use crate::{Document, Section};
 
 mod components;
+mod digest;
+mod styles;
 
-const TEXT: &str = "#202124";
-const MUTED: &str = "#5f6368";
-const ACCENT: &str = "#6d4aff";
-const SECONDARY: &str = "#a14200";
-const PANEL: &str = "#f7f5f1";
-const BORDER: &str = "#dadce0";
+use styles::{COPY, FOOT, HAIR, INK, MONO, NOTE, PAPER, PROOF, SANS, SERIF, SOURCE};
+
+const TABLE: &str = r#"<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="table-layout:fixed">"#;
 
 pub fn render(document: &Document) -> String {
     let mut output = document_start(document);
+    masthead(&mut output, document);
     for section in &document.sections {
+        section_start(&mut output, section);
         match section {
-            Section::Cards { heading, rows } => components::cards(&mut output, heading, rows),
-            Section::Stories { heading, rows } => components::stories(&mut output, heading, rows),
-            Section::Schedule { heading, groups } => {
-                components::schedule(&mut output, heading, groups);
-            }
+            Section::Cards { rows, .. } => components::cards(&mut output, rows),
+            Section::Stories { rows, .. } => components::stories(&mut output, rows),
+            Section::Schedule { groups, .. } => components::schedule(&mut output, groups),
+            Section::Facts { rows, .. } => digest::facts(&mut output, rows),
             Section::Summary {
-                heading,
+                lead,
+                action,
                 lines,
                 links,
-            } => components::summary(&mut output, heading, lines, links),
+                ..
+            } => digest::summary(&mut output, lead, action.as_ref(), lines, links),
         }
+        output.push_str("</td></tr>\n");
     }
-    if let Some(notice) = &document.notice {
-        let _result = write!(
-            output,
-            r#"<tr><td class="mobile-pad" style="padding:5px 20px 14px;"><div style="padding:9px 10px;background:{PANEL};border-left:3px solid {SECONDARY};font-size:11px;line-height:16px;color:{MUTED};"><strong style="color:{TEXT};">{label}</strong> · {text}</div></td></tr>"#,
-            label = escape(&notice.label),
-            text = escape(&notice.text),
-        );
-    }
-    if !document.footer.is_empty() {
-        let _result = writeln!(
-            output,
-            r#"<tr><td class="mobile-pad" style="padding:12px 20px;border-top:1px solid {BORDER};font-size:11px;line-height:16px;color:{MUTED};">{footer}</td></tr>"#,
-            footer = escape(&document.footer),
-        );
-    }
-    output.push_str("</table></td></tr></table>\n</body>\n</html>");
+    endmatter(&mut output, document);
+    output.push_str(
+        "</table></td></tr></table>\n<!--[if mso]></td></tr></table><![endif]-->\n</td></tr></table>\n</body>\n</html>",
+    );
     output
 }
 
 fn document_start(document: &Document) -> String {
-    format!(
+    let mut output = format!(
         r#"<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light">
-<meta name="supported-color-schemes" content="light">
-<title>{title}</title>
-<style>
-@media only screen and (max-width: 680px) {{
-  .email-shell {{ width:100% !important; }}
-  .mobile-pad {{ padding-left:16px !important; padding-right:16px !important; }}
-  .story-title {{ font-size:16px !important; line-height:21px !important; }}
-  .date-cell {{ width:45px !important; }}
-  .header-cell {{ display:block !important; width:100% !important; }}
-  .header-meta {{ padding-top:8px !important; text-align:left !important; }}
-}}
-</style>
-</head>
-<body style="margin:0;padding:0;background:#ffffff;color:{TEXT};font-family:Arial,Helvetica,sans-serif;">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">{preheader}</div>
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;background:#ffffff;">
-<tr><td align="center" style="padding:0;">
-<table role="presentation" width="680" cellspacing="0" cellpadding="0" border="0" class="email-shell" style="width:680px;max-width:680px;background:#ffffff;border-top:3px solid {ACCENT};">
-<tr><td class="mobile-pad" style="padding:13px 20px 12px;border-bottom:1px solid {BORDER};">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
-<td class="header-cell" valign="top"><div style="font-family:Georgia,'Times New Roman',serif;font-size:21px;line-height:25px;font-weight:bold;color:{TEXT};">{heading}</div><div style="margin-top:3px;font-size:11px;line-height:15px;color:{MUTED};">{preheader}</div></td>
-<td class="header-cell header-meta" align="right" valign="top" style="font-size:11px;line-height:15px;color:{SECONDARY};">{edition}<br><span style="color:{MUTED};">{date}</span></td>
-</tr></table>
-</td></tr>"#,
-        title = escape(&document.title),
-        heading = escape(&document.heading),
-        preheader = escape(&document.preheader),
-        edition = escape(&document.header.edition),
-        date = escape(&document.header.date),
-    )
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>{}</title>
+"#,
+        escape(&document.title),
+    );
+    styles::stylesheet(&mut output);
+    let _body = writeln!(
+        output,
+        r#"</head>
+<body class="paper ink" style="margin:0;padding:0;background-color:{PAPER};color:{INK};font-family:{SANS};-webkit-text-size-adjust:100%">"#
+    );
+    if !document.preheader.is_empty() {
+        let _preview = writeln!(
+            output,
+            r#"<div aria-hidden="true" style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all">{}</div>"#,
+            escape(&document.preheader)
+        );
+    }
+    let _frame = writeln!(
+        output,
+        r#"<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="paper" style="background-color:{PAPER};table-layout:fixed"><tr><td align="center">
+<!--[if mso]><table role="presentation" width="680" cellspacing="0" cellpadding="0" border="0"><tr><td><![endif]-->
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:680px;table-layout:fixed"><tr>
+<td class="page ink" align="left" style="padding:24px 20px;color:{INK};font-family:{SANS};font-size:16px;line-height:24px;font-variant-numeric:tabular-nums;word-wrap:break-word;overflow-wrap:anywhere">
+{TABLE}"#
+    );
+    output
 }
 
-fn section_start(output: &mut String, heading: &str) {
+fn masthead(output: &mut String, document: &Document) {
+    let heading = &document.heading;
+    let deck = &document.preheader;
+    let edition = &document.header.edition;
+    let date = &document.header.date;
+    let has_issue = !edition.is_empty() || !date.is_empty();
+    let has_title = !heading.is_empty() || !deck.is_empty();
+    if !has_issue && !has_title {
+        return;
+    }
+    output.push_str("<tr><td>");
+    if has_issue && has_title {
+        output.push_str(TABLE);
+        output.push_str(r#"<tr><td class="head" valign="middle" style="display:block">"#);
+    }
+    if !heading.is_empty() {
+        let (class, size, height) = if has_issue && heading.chars().count() <= 18 {
+            ("name", 40, 44)
+        } else {
+            ("subject", 26, 32)
+        };
+        let _title = write!(
+            output,
+            r#"<h1 class="ink {class}" style="margin:0;color:{INK};font-family:{SERIF};font-size:{size}px;line-height:{height}px;letter-spacing:-0.035em;text-wrap:balance">{}</h1>"#,
+            escape(heading)
+        );
+    }
+    if !deck.is_empty() {
+        let gap = if heading.is_empty() { 0 } else { 4 };
+        let _deck = write!(
+            output,
+            r#"<div class="copy" style="padding-top:{gap}px;color:{COPY};font-size:15px;line-height:22px">{}</div>"#,
+            escape(deck)
+        );
+    }
+    if has_issue && has_title {
+        output.push_str(
+            r#"</td><td class="issue" valign="middle" style="display:block;padding-top:8px">"#,
+        );
+    }
+    if !edition.is_empty() {
+        let _edition = write!(
+            output,
+            r#"<span class="proof" style="color:{PROOF};display:inline-block;font-size:12px;line-height:20px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase">{}</span>"#,
+            escape(edition)
+        );
+    }
+    if !date.is_empty() {
+        let gap = if edition.is_empty() { 0 } else { 12 };
+        let _date = write!(
+            output,
+            r#"<span class="src" style="color:{SOURCE};display:inline-block;padding-left:{gap}px;font-family:{MONO};font-size:13px;line-height:20px">{}</span>"#,
+            escape(date)
+        );
+    }
+    if has_issue && has_title {
+        output.push_str("</td></tr></table>");
+    }
+    output.push_str("</td></tr>\n");
+}
+
+fn section_start(output: &mut String, section: &Section) {
+    let heading = section.heading();
+    if heading.is_empty() {
+        output.push_str(r#"<tr><td style="padding-top:16px">"#);
+        return;
+    }
+    let face = if matches!(
+        section,
+        Section::Summary { action: Some(link), .. } if !link.label.is_empty()
+    ) {
+        "normal"
+    } else {
+        "italic"
+    };
     let _result = write!(
         output,
-        r#"<tr><td class="mobile-pad" style="padding:17px 20px 0;"><h2 style="margin:0 0 9px;font-family:Georgia,'Times New Roman',serif;font-size:21px;line-height:26px;font-weight:normal;color:{TEXT};">{heading}</h2>"#,
-        heading = escape(heading),
+        r#"<tr><td style="padding-top:32px">{TABLE}<tr>
+<td class="fill" width="32" height="3" style="background-color:{PROOF};width:32px;height:3px;font-size:0;line-height:0"></td>
+<td valign="middle"><div class="hair" style="border-top:1px solid {HAIR};font-size:0;line-height:0"></div></td>
+</tr></table>
+<h2 class="ink" style="margin:12px 0 16px;color:{INK};font-family:{SERIF};font-style:{face};font-size:26px;line-height:32px;letter-spacing:-0.02em;text-wrap:balance">{}</h2>"#,
+        escape(heading)
     );
 }
 
-fn linked_title(title: &str, url: &str, style: &str) -> String {
-    let title = escape(title);
-    if url.is_empty() {
-        format!(r#"<span style="{style}">{title}</span>"#)
-    } else {
-        format!(r#"<a href="{}" style="{style}">{title}</a>"#, escape(url))
+fn endmatter(output: &mut String, document: &Document) {
+    if let Some(notice) = &document.notice
+        && (!notice.label.is_empty() || !notice.text.is_empty())
+    {
+        let _note = write!(
+            output,
+            r#"<tr><td style="padding-top:28px"><div class="note copy" style="padding:16px;background-color:{NOTE};color:{COPY};font-size:14px;line-height:20px">"#
+        );
+        if !notice.label.is_empty() {
+            let _label = write!(
+                output,
+                r#"<strong class="ink" style="color:{INK}">{}</strong>"#,
+                escape(&notice.label)
+            );
+            if !notice.text.is_empty() {
+                output.push_str(" · ");
+            }
+        }
+        output.push_str(&escape(&notice.text));
+        output.push_str("</div></td></tr>\n");
+    }
+    if !document.footer.is_empty() {
+        let _footer = writeln!(
+            output,
+            r#"<tr><td class="foot" style="padding-top:20px;color:{FOOT};font-size:13px;line-height:20px">{}</td></tr>"#,
+            escape(&document.footer)
+        );
     }
 }
 

@@ -27,13 +27,14 @@ before changing output or the document API. The source follows the rendering pat
 - `src/main.rs` owns CLI input, the byte tripwire, and output diagnostics.
 - `src/lib.rs` exposes the library entry points and validates URLs.
 - `src/document.rs` defines the document types and JSON decoding rules.
-- `src/html.rs` and `src/html/components.rs` render fixed HTML; `src/text.rs`
-  renders plain text.
+- `src/html.rs` frames the email. The modules in `src/html/` render entries,
+  schedules, facts, summaries and shared styles. `src/text.rs` renders plain text.
 
 With the pinned toolchain, Python 3.11+, and ShellCheck installed, run:
 
 ```sh
 ./scripts/check.sh
+./scripts/check.sh msrv
 ```
 
 The gate checks shell syntax, ShellCheck, formatting, strict Clippy lints, tests,
@@ -41,24 +42,31 @@ Rust documentation, release build, executable version, offline render parity,
 and the input-size receipt. It touches only this package: no frontend, database,
 private state, installed executable, or network service. Cargo may need registry
 access to obtain locked dependencies on the first build; rendering is offline.
-Generated Rust API documentation is in `target/doc/email_ui/index.html`.
+The second command checks all targets offline with the minimum supported Rust
+version from `Cargo.toml`. Install that toolchain and cache the locked
+dependencies first. Generated Rust API documentation is in `target/doc/email_ui/index.html`.
 
 Keep the independent regression oracles intact:
 
-- `tests/fixtures/rich-evening.html` is frozen from SiftWire's original renderer.
-  `tests/render.rs` compares it byte-for-byte except for the responsive header
-  and image-free schedule-column fixes. Do not regenerate it to make a test pass.
-- [The extraction parity receipt](receipts/standalone-parity.json) records old/new
-  offline release renders. `scripts/check-offline.py` checks the original HTML
-  hash after removing those same layout deltas, and the unchanged plain-text hash.
+- `scripts/check-offline.py` verifies the frozen SiftWire document and original
+  HTML against [the extraction receipt](receipts/extraction.json). Preserve those
+  files and the historical source hashes.
+- [The release parity receipt](receipts/standalone-parity.json) pins the exact
+  v0.2.0 HTML and the original plain text for both public inputs. The offline
+  check compares UTF-8 byte counts and SHA-256 hashes without normalizing output.
 - [The input-size receipt](receipts/render-input-size.json) records the inherited
   1 MiB stdin tripwire and synthetic request measurements. Remeasure before
   changing the boundary; it is not an ordinary content budget. The library has
   no CLI byte ceiling, and neither interface adds field-length or row-count limits.
-- [The extraction receipt](receipts/extraction.json) retains source and fixture
-  hashes from the original migration, not hashes of current source files.
 
 ## Integrate a caller
+
+Upgrade the renderer before sending `facts`, `summary.lead`, or `summary.action`,
+and stop sending those fields before downgrading to 0.1.1; earlier v1 readers
+reject unknown fields and section kinds. Empty defaults are omitted on
+serialization, so unchanged summaries stay compatible with 0.1.1. Rust consumers
+constructing `Section::Summary` can use `lead: String::new()` and `action: None`
+for existing content, and exhaustive matches must handle `Section::Facts`.
 
 Use `email-ui = { path = "../email-ui" }` for local Rust integration, adjusting the
 path relative to the caller's manifest. For a deployable cross-repository build,

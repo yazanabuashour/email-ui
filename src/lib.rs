@@ -30,7 +30,7 @@ mod html;
 mod text;
 
 pub use document::{
-    Document, Header, Image, Link, Notice, Row, ScheduleGroup, ScheduleRow, Section,
+    Document, Fact, Header, Image, Link, Notice, Row, ScheduleGroup, ScheduleRow, Section,
 };
 
 use serde::{Deserialize, Serialize};
@@ -119,8 +119,9 @@ fn validate_urls(document: &Document) -> Result<(), RenderError> {
                     }
                 }
             }
-            Section::Summary { links, .. } => {
-                for link in links {
+            Section::Facts { .. } => {}
+            Section::Summary { action, links, .. } => {
+                for link in action.iter().chain(links) {
                     validate_link(&link.url)?;
                 }
             }
