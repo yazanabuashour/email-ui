@@ -68,8 +68,9 @@ serialization, so unchanged summaries stay compatible with 0.1.1. Rust consumers
 constructing `Section::Summary` can use `lead: String::new()` and `action: None`
 for existing content, and exhaustive matches must handle `Section::Facts`.
 
-Use `email-ui = { path = "../email-ui" }` for local Rust integration, adjusting the
-path relative to the caller's manifest. For a deployable cross-repository build,
+Use `email-ui = { path = "../email-ui", default-features = false }` for local Rust
+integration (disabling default features omits the CLI `clap` dependency), adjusting
+the path relative to the caller's manifest. For a deployable cross-repository build,
 pin the reviewed public Git revision and refresh the consumer lockfile. Do not
 ship a developer-specific absolute path. Public repository creation, publication,
 and pushing require explicit owner approval. Registry publication is disabled

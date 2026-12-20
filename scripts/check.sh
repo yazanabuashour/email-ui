@@ -27,7 +27,8 @@ case "${1:-}" in
   msrv)
     msrv="$("$repo_root/scripts/check.sh" --print-msrv)"
     rustup run "$msrv" rustc --version
-    exec cargo "+$msrv" check --locked --offline --all-targets --all-features
+    cargo "+$msrv" check --locked --offline --all-targets --all-features
+    exec cargo "+$msrv" check --locked --offline --no-default-features --all-targets
     ;;
   '') ;;
   *) printf 'usage: %s [msrv|--print-msrv]\n' "$0" >&2; exit 2 ;;
@@ -43,7 +44,9 @@ bash -n scripts/check.sh
 shellcheck scripts/check.sh
 cargo fmt --all --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo clippy --locked --no-default-features --all-targets -- -D warnings
 cargo test --locked --all-targets --all-features
+cargo test --locked --no-default-features --all-targets
 cargo test --locked --doc
 RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps
 cargo build --locked --release
