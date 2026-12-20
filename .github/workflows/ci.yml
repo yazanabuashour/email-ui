@@ -8,9 +8,31 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.repository }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  msrv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve minimum supported Rust version
+        id: msrv
+        run: printf 'version=%s\n' "$(./scripts/check.sh --print-msrv)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+      - name: Fetch locked dependencies
+        run: cargo "+${{ steps.msrv.outputs.version }}" fetch --locked
+      - run: ./scripts/check.sh msrv
+
   rust:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -21,7 +43,9 @@ jobs:
           ref: 71cb1dd6993833ca4ebb5c05661e19f5440aa2f3
           path: .rust-lint-policy
           persist-credentials: false
-      - run: python3 .rust-lint-policy/scripts/vendor.py . --check
+      - run: |
+          python3 .rust-lint-policy/scripts/vendor.py . --check
+          rm -rf .rust-lint-policy
       - run: sudo apt-get update && sudo apt-get install --yes shellcheck
       - run: rustup toolchain install --no-self-update
       - run: ./scripts/check.sh
