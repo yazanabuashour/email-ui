@@ -117,6 +117,21 @@ empty image URLs fail. Validated URL strings retain their original bytes before
 HTML escaping, including query and fragment backslashes. HTML
 text and attributes use the original SiftWire escaping (`&`, `<`, `>`, `"`, `'`).
 
+## Output boundary
+
+Both the library and the CLI refuse a result that Mailgate would reject, so
+callers find out before saving it for delivery:
+
+- `output_limit`: the compact JSON encoding of the result exceeds Mailgate's
+  1 MiB request cap (1,048,576 bytes, `RENDER_OUTPUT_LIMIT_BYTES`). The error
+  reports the encoded size.
+- `empty_render_text`: the plain text is blank. The document `title` adds no
+  plain text, so a title-only document needs other visible content.
+
+A Mailgate request also carries a subject, an idempotency key, and JSON framing.
+A result within those few hundred bytes of the cap can still be refused there, as
+can a request whose encoder escapes non-ASCII characters.
+
 ## Input boundary and errors
 
 The CLI retains the 1 MiB stdin tripwire inherited from Mailgate's request
@@ -136,6 +151,9 @@ contains `schema_version` and `error`; `error` contains `code`, `path`, and
 | `invalid_render_request` | Invalid JSON, fields, variants, or types | `$` |
 | `unsupported_version` | Unsupported request schema version | `$` |
 | `unsafe_render_url` | Invalid link or image URL | `$` |
+| `empty_render_text` | Plain text is blank | `$` |
+| `output_limit` | Encoded result exceeds Mailgate's request cap | `$` |
+| `output_encoding` | Result could not be encoded for measurement | `$` |
 | `input_limit` | Stdin exceeds the byte tripwire | `stdin request` |
 | `input_io` | Stdin could not be read or measured | `stdin request` |
 | `output_io` | Result could not be written or finished | `stdout` |
@@ -184,7 +202,8 @@ DTOs (data transfer objects). `Section` variants are `Cards`, `Stories`,
 in exhaustive matches and supply `lead: String` and `action: Option<Link>`
 when constructing summaries. `RENDER_REQUEST_SCHEMA` and `RENDER_RESULT_SCHEMA`
 identify the JSON protocols. Both entry points share URL validation and return
-the same rendered bytes. `RenderError` contains only static diagnostic variants.
-Neither library entry point imposes the CLI's byte tripwire. See
+the same rendered bytes. `RenderError` contains only static diagnostics and the measured output size.
+Both entry points enforce the [output boundary](#output-boundary); neither imposes
+the CLI's input tripwire. See
 [Integrate a caller](../README.md#integrate-a-caller) for dependencies, rebuilds,
 and the requirement to preserve already-rendered delivery bodies.

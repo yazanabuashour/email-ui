@@ -57,6 +57,14 @@ fn invalid_render_input_never_echoes_private_values() -> Result<(), Box<dyn Erro
     let mut unsafe_url = request.clone();
     unsafe_url["document"]["sections"][0]["links"][0]["url"] =
         json!("javascript:private-value-marker");
+    let mut oversized_output = request.clone();
+    oversized_output["document"]["sections"][0]["lines"] =
+        json!([format!("private-value-marker{}", "x".repeat(600_000))]);
+    let mut title_only = request.clone();
+    title_only["document"] = json!({
+        "title": "private-value-marker", "heading": "", "preheader": "", "footer": "",
+        "header": {"edition": "", "date": ""}, "sections": []
+    });
     let mut malformed_type = request;
     malformed_type["document"]["sections"][0]["lines"] = json!("private-value-marker");
     let invalid = [
@@ -67,6 +75,8 @@ fn invalid_render_input_never_echoes_private_values() -> Result<(), Box<dyn Erro
         (serde_json::to_vec(&unknown)?, "invalid_render_request"),
         (serde_json::to_vec(&version)?, "unsupported_version"),
         (serde_json::to_vec(&unsafe_url)?, "unsafe_render_url"),
+        (serde_json::to_vec(&oversized_output)?, "output_limit"),
+        (serde_json::to_vec(&title_only)?, "empty_render_text"),
         (
             serde_json::to_vec(&malformed_type)?,
             "invalid_render_request",

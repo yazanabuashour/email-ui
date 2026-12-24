@@ -4,7 +4,10 @@
     reason = "fixture mutations and assertions protect the public render contract"
 )]
 
-use email_ui::{Document, RENDER_REQUEST_SCHEMA, RenderError, RenderRequest, render, render_json};
+use email_ui::{
+    Document, RENDER_OUTPUT_LIMIT_BYTES, RENDER_REQUEST_SCHEMA, RenderError, RenderRequest, render,
+    render_json,
+};
 use serde_json::{Value, json};
 
 const DOCUMENT: &str = include_str!("fixtures/rich-evening.json");
@@ -197,6 +200,42 @@ fn request(sections: &Value) -> serde_json::Result<Vec<u8>> {
             "header": {"edition": "", "date": ""}, "sections": sections
         }
     }))
+}
+
+#[test]
+fn results_mailgate_cannot_send_are_rejected() -> Result<(), Box<dyn std::error::Error>> {
+    for sections in [
+        json!([]),
+        json!([{"kind": "summary", "heading": "", "lines": [" \n"]}]),
+    ] {
+        assert_eq!(
+            render_json(&request(&sections)?),
+            Err(RenderError::EmptyText),
+            "a title alone leaves the required plain text blank"
+        );
+    }
+
+    let summary = |padding: usize| {
+        request(&json!([{"kind": "summary", "heading": "", "lines": ["x".repeat(padding)]}]))
+    };
+    // The line appears once in each body, so the encoded size grows by two bytes per character.
+    let small = serde_json::to_vec(&render_json(&summary(1)?)?)?.len();
+    let room = RENDER_OUTPUT_LIMIT_BYTES
+        .checked_sub(small)
+        .ok_or("the smallest result exceeds the limit")?;
+    let largest = room / 2 + 1;
+    let accepted = serde_json::to_vec(&render_json(&summary(largest)?)?)?.len();
+    assert!(
+        RENDER_OUTPUT_LIMIT_BYTES - accepted < 2,
+        "the boundary fixture must fill the limit, got {accepted}"
+    );
+    assert_eq!(
+        render_json(&summary(largest + 1)?),
+        Err(RenderError::OutputLimit {
+            requested: accepted + 2
+        })
+    );
+    Ok(())
 }
 
 #[test]

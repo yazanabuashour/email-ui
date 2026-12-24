@@ -57,7 +57,8 @@ Keep the independent regression oracles intact:
 - [The input-size receipt](receipts/render-input-size.json) records the inherited
   1 MiB stdin tripwire and synthetic request measurements. Remeasure before
   changing the boundary; it is not an ordinary content budget. The library has
-  no CLI byte ceiling, and neither interface adds field-length or row-count limits.
+  no input ceiling, and neither interface adds field-length or row-count limits.
+  Both reject blank plain text and output above Mailgate's 1 MiB request cap.
 
 ## Integrate a caller
 

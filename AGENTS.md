@@ -19,7 +19,8 @@ Preserve SiftWire's historical JSON and HTML fixtures and
 Errors must not echo document values or unknown field names. The CLI's inherited
 1 MiB tripwire is measured in [the receipt](receipts/render-input-size.json).
 Remeasure and update that receipt before changing its boundary; do not add
-unmeasured field or row limits. The Rust library has no CLI byte ceiling.
+unmeasured field or row limits. The Rust library has no input ceiling. Both
+interfaces reject output that Mailgate's request contract cannot accept.
 
 ## Validate and hand off
 
